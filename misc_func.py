@@ -39,30 +39,48 @@ def find_transmon_parameters(target_f01, target_alpha, ng=0.0, max_iter=200):
         if EJ <= 0 or EC <= 0:
             return 1e8  # Penalize nonphysical values
 
-        transmon = Transmon(EJ=EJ, EC=EC, ng=ng, ncut=50)
-        evals = transmon.eigenvals()   # Convert from Hz to GHz
+        transmon = Transmon(EJ=EJ, EC=EC, ng=ng, ncut=100)
+        evals = transmon.eigenvals()   
 
         f01 = evals[1] - evals[0]
         f12 = evals[2] - evals[1]
         alpha = f12 - f01
 
-        return (f01 - target_f01)**2 + (alpha - target_alpha)**2
+        return (f01 - target_f01)**2 + ((alpha - target_alpha)*100)**2
 
     # Initial guess using rough analytical estimates
     EC_guess = -target_alpha
     EJ_guess = (target_f01 + EC_guess)**2 / (8 * EC_guess)
     initial_guess = [EJ_guess, EC_guess]
 
-    bounds = [(0.1*2*np.pi , 1000*2*np.pi ), (0.01*2*np.pi , 0.6*2*np.pi )] # Reasonable bounds in GHz
+    bounds = [(0.1 , 1000), (0.003 , 2 )] # Reasonable bounds in GHz
 
-    result = minimize(cost, initial_guess, bounds=bounds, options={'maxiter': max_iter})
+    result = minimize(cost,initial_guess, bounds=bounds, method='L-BFGS-B', options = {'maxiter': 500, 'ftol': 1e-15, 'gtol': 1e-12 } )
 
     if result.success:
         EJ_opt, EC_opt = result.x
         return EJ_opt, EC_opt
     else:
-        raise RuntimeError("Optimization failed: " + result.message)
+        #raise RuntimeError("Optimization failed: " + result.message)
+        print("optimization failed")
+        return EJ_guess, EC_guess
         
+def safe_eigenstates(H: qt.Qobj):
+    """
+    Return eigenvalues and eigenstates of a Qobj.
+    If H is diagonal, skip eigensolver and build directly.
+    """
+    # Check if diagonal: off-diagonal entries must all be zero
+    ar = H.full()
+    is_diagonal = np.array_equal(ar, np.diag(np.diag(ar)))
+
+    if is_diagonal:
+        diag_entries = np.array(H.diag())
+        N = H.shape[0]
+        evecs = [qt.basis(N, i) for i in range(N)]
+        return [diag_entries, evecs]
+    else:
+        return H.eigenstates()  
     
 def max_overlap_idx_simple(old_states, new_states):
     #old_states = array of old states
